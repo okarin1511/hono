@@ -349,6 +349,57 @@ describe('EventProcessor.createRequest', () => {
     expect(request.headers.get('x-forwarded-for')).toEqual('203.0.113.1, 203.0.113.10')
   })
 
+  it('Should preserve every repeated header value for ALB event with multi-value headers', () => {
+    const event: LambdaEvent = {
+      httpMethod: 'GET',
+      path: '/my/path',
+      body: null,
+      isBase64Encoded: false,
+      multiValueHeaders: {
+        host: ['example.test'],
+        accept: ['text/html', 'application/json'],
+        'x-forwarded-for': ['203.0.113.1', '203.0.113.10'],
+        cookie: ['cookie1=value1', 'cookie2=value2'],
+        'x-empty': [],
+        'x-missing': undefined,
+      },
+      requestContext: {
+        elb: { targetGroupArn: 'arn:aws:elasticloadbalancing:...' },
+      },
+    }
+
+    const processor = getProcessor(event)
+    const request = processor.createRequest(event)
+
+    expect(Object.fromEntries(request.headers)).toEqual({
+      host: 'example.test',
+      accept: 'text/html, application/json',
+      'x-forwarded-for': '203.0.113.1, 203.0.113.10',
+      cookie: 'cookie1=value1; cookie2=value2',
+    })
+  })
+
+  it('Should join repeated Cookie values with a semicolon regardless of header name case for ALB event', () => {
+    const event: LambdaEvent = {
+      httpMethod: 'GET',
+      path: '/my/path',
+      body: null,
+      isBase64Encoded: false,
+      multiValueHeaders: {
+        Host: ['example.test'],
+        Cookie: ['cookie1=value1', 'cookie2=value2'],
+      },
+      requestContext: {
+        elb: { targetGroupArn: 'arn:aws:elasticloadbalancing:...' },
+      },
+    }
+
+    const processor = getProcessor(event)
+    const request = processor.createRequest(event)
+
+    expect(request.headers.get('cookie')).toEqual('cookie1=value1; cookie2=value2')
+  })
+
   it('Should return valid Request object from version 2.0 API Gateway event', () => {
     const event: LambdaEvent = {
       ...baseV2Event,
